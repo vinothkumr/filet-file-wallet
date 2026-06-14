@@ -23,9 +23,15 @@ in a browser and gets a file manager. Files never leave your network.
 Born from a simple need: moving a 4 GB file onto an iPhone without a cable.
 
 <div align="center">
+<img src="docs/screenshots/pc-browser.png" alt="The browser file manager on a laptop" />
+<br/><em>The browser file manager — open in any browser on the same Wi-Fi.</em>
+</div>
+
+<div align="center">
 <img src="docs/screenshots/control-running.png" width="240" alt="Server control" />
 &nbsp;&nbsp;
 <img src="docs/screenshots/native-browser.png" width="240" alt="Native file browser" />
+<br/><em>The native control app and in-app file browser.</em>
 </div>
 
 ## Features
