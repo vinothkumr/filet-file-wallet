@@ -113,6 +113,28 @@ Full design + per-phase build notes: [ARCHITECTURE.md](ARCHITECTURE.md). Domain 
 ZIP download · Camera Roll read/write · File Provider extension · mDNS/Bonjour discovery ·
 self-signed TLS · LocalSend interop · resumable uploads · iPad-optimized layout.
 
+## How this was built
+
+Filet was built from scratch with **Claude Opus 4.8** (via Claude Code) as an
+experiment in AI-assisted development: an experienced integration engineer with no
+prior Swift/iOS experience directing the build — ~9 hours of work within a day. The
+human role was scoping, sequencing, "verify-don't-assume" discipline, design-point
+review, and on-device verification; Claude wrote essentially all of the code. The
+visual design (the "wallet" system across the native app and browser UI) was also
+produced with Claude's design capability and implemented to match.
+
+Engineering practices followed [Matt Pocock's skills](https://github.com/mattpocock/skills)
+— test-driven development (`engineering/tdd`), context handoffs (`productivity/handoff`),
+and architecture review (`engineering/improve-codebase-architecture`). The handoff
+step was used deliberately between phases: agents tend to degrade past ~40% of their
+context window — around 100k tokens ([Matt Pocock](https://youtu.be/-QFHIoCo-Ko?si=hu26ri165E4-CeXe&t=244)).
+Phase-by-phase delivery plus a terse "caveman" interaction mode kept each phase under
+that 100k mark, and compressing state into a short handoff between sessions kept the
+model in its sharper range.
+
+There's a longer write-up on the process and where the human judgment mattered:
+[*A working iOS app in a day, and the parts AI didn't do for me*](https://blog.vinothk.com).
+
 ## License
 
 [MIT](LICENSE) © 2026 Vinoth Kumar Kasi. Third-party components: [THIRD-PARTY.md](THIRD-PARTY.md).
