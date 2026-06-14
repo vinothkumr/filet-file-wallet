@@ -1,0 +1,52 @@
+name: Filet
+options:
+  bundleIdPrefix: com.vinothk
+  deploymentTarget:
+    iOS: "17.0"
+  createIntermediateGroups: true
+packages:
+  FlyingFox:
+    url: https://github.com/swhitty/FlyingFox.git
+    exactVersion: 0.26.2
+targets:
+  Filet:
+    type: application
+    platform: iOS
+    sources:
+      - path: Sources
+      - path: Web
+        buildPhase: resources
+      - path: Assets.xcassets
+    dependencies:
+      - package: FlyingFox
+        product: FlyingFox
+    # Explicit Info.plist (not GENERATE_INFOPLIST_FILE): UIFileSharingEnabled has no
+    # allowlisted INFOPLIST_KEY_ build setting, so the generated-plist path silently drops
+    # it. An explicit plist is the only reliable way to ship both Files-app keys.
+    info:
+      path: Filet/Info.plist
+      properties:
+        CFBundleDisplayName: Filet
+        # Explicit plist doesn't auto-wire these the way GENERATE_INFOPLIST_FILE did — set them
+        # (Xcode expands the $(...) at build time) or they default wrong (version → 1.0) / drop
+        # (LSRequiresIPhoneOS), which only bites at device sideload, not on the sim.
+        CFBundleShortVersionString: "$(MARKETING_VERSION)"
+        CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
+        LSRequiresIPhoneOS: true
+        NSLocalNetworkUsageDescription: "Filet runs a local web server so other devices on your network can upload and download files using a browser."
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
+        UILaunchScreen: {}
+        UIApplicationSceneManifest:
+          UIApplicationSupportsMultipleScenes: false
+        # Phase 9 — surface the Documents container under Files ▸ On My iPhone ▸ Filet,
+        # and allow in-place R/W (edits land directly in the same dir the server serves).
+        UIFileSharingEnabled: true
+        LSSupportsOpeningDocumentsInPlace: true
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.vinothk.Filet
+        MARKETING_VERSION: "0.1"
+        CURRENT_PROJECT_VERSION: "1"
+        TARGETED_DEVICE_FAMILY: "1"            # iPhone only (SCOPE)
+        SWIFT_VERSION: "5.0"
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon

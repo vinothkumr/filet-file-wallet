@@ -1,0 +1,721 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Filet — files on your Wi-Fi</title>
+
+<!-- ============================================================= -->
+<!-- Filet · browser file manager. Served by the phone at          -->
+<!-- http://<phone-ip>:8080. Tailwind via CDN, vanilla JS, no build.-->
+<!-- Every screen/state is reachable via the URL hash or the dev    -->
+<!-- switcher (bottom-left). Data is stubbed; see api.* functions   -->
+<!-- near the bottom for the real fetch() shapes.                   -->
+<!-- ============================================================= -->
+
+<!-- Tailwind + fonts are VENDORED (served by the phone at /vendor/*) so the UI is fully
+     styled with no internet — works on an air-gapped / hotspot LAN, not just home Wi-Fi. -->
+<script src="/vendor/tailwind.js"></script>
+<link href="/vendor/app-fonts.css" rel="stylesheet">
+<link rel="icon" href="/vendor/icon-180.png">
+<link rel="apple-touch-icon" href="/vendor/icon-180.png">
+
+<style>
+  :root{
+    --canvas:#e7ddcd; --paper:#f6f1e8; --surface:#fffdf9; --tree:#f0e8da;
+    --ink:#2b2722; --muted:#8c8275; --faint:#a99d8a; --line:#e3dac9; --hair:#ece4d4;
+    --leather:#8a5a3c; --leatherDeep:#6f4730; --tan:#c98a5e; --tanSoft:#e7c9a8;
+    --stitch:#cbb088; --tint:#f1e6d4; --good:#5f7f53; --bad:#a8432f; --amber:#b07a2e;
+  }
+  html,body{margin:0;height:100%;}
+  body{font-family:'Hanken Grotesk',system-ui,-apple-system,sans-serif;color:var(--ink);background:var(--paper);}
+  .mono{font-family:'JetBrains Mono',monospace;}
+  @keyframes flSpin{to{transform:rotate(360deg)}}
+  @keyframes flShim{0%,100%{opacity:.55}50%{opacity:1}}
+  @keyframes flCaret{0%,100%{opacity:1}50%{opacity:0}}
+  .spin{animation:flSpin .9s linear infinite;}
+  .shim{animation:flShim 1.3s ease-in-out infinite;}
+  ::-webkit-scrollbar{width:10px;height:10px}
+  ::-webkit-scrollbar-thumb{background:#d8cdb8;border-radius:8px;border:3px solid transparent;background-clip:content-box}
+  /* file-as-card chip + folder-as-pocket glyphs (the icon system) */
+  .chip{display:flex;align-items:center;justify-content:center;font-family:'JetBrains Mono',monospace;font-weight:700;border-radius:8px;flex:none;}
+  .pocket{position:relative;flex:none;}
+  .pocket i{position:absolute;border-radius:3px;background:var(--tan);}
+  [hidden]{display:none!important;}
+</style>
+</head>
+
+<body class="h-full">
+
+<!-- ===================== LOGIN / PAIRING ===================== -->
+<main id="screen-login" class="min-h-full grid place-items-center p-6" style="background:radial-gradient(120% 80% at 50% -10%, #fbf6ee 0%, var(--paper) 60%);">
+  <div class="w-[392px] rounded-[18px] p-8 pt-9" style="background:var(--surface);border:1px solid var(--line);box-shadow:0 20px 44px -26px rgba(60,40,20,.4);">
+    <div class="flex flex-col items-center text-center gap-1 mb-5">
+      <svg viewBox="0 0 100 100" width="52" height="52" class="mb-2" aria-hidden="true" style="display:block">
+        <path d="M30 9 H59 L70 20 V56 H30 Z" fill="#FFFDF9"/><path d="M59 9 L70 20 H59 Z" fill="#E7C9A8"/>
+        <g stroke="#CBB088" stroke-width="3" stroke-linecap="round"><line x1="36" y1="16" x2="54" y2="16"/><line x1="36" y1="24" x2="62" y2="24"/><line x1="36" y1="32" x2="62" y2="32"/></g>
+        <rect x="14" y="46" width="72" height="40" rx="12" fill="#8A5A3C"/>
+        <rect x="20" y="52" width="60" height="28" rx="8" fill="none" stroke="#DCC39A" stroke-width="1.5" stroke-dasharray="4 3"/>
+      </svg>
+      <div class="text-[21px] font-extrabold tracking-tight whitespace-nowrap">Open Filet</div>
+      <div class="text-[13.5px] leading-snug" style="color:var(--muted)">Enter the PIN shown on the phone to pair this device.</div>
+    </div>
+
+    <!-- error / expired banners -->
+    <div id="login-error" hidden class="flex gap-2 items-start rounded-[10px] px-3 py-2.5 mb-4" style="background:#f6e2dd;border:1px solid #e6b8ad;">
+      <span class="font-bold text-[13px]" style="color:var(--bad)">×</span>
+      <span class="text-[12.5px] leading-snug" style="color:#7e2f22">That PIN didn't match. Check the phone and try the four digits again.</span>
+    </div>
+    <div id="login-expired" hidden class="flex gap-2 items-start rounded-[10px] px-3 py-2.5 mb-4" style="background:#f6ecd6;border:1px solid #e7d3a6;">
+      <span class="font-bold text-[13px]" style="color:var(--amber)">↻</span>
+      <span class="text-[12.5px] leading-snug" style="color:#7a5a1e">Your session expired for safety. Pair again to pick up where you left off.</span>
+    </div>
+
+    <!-- PIN form -->
+    <form id="pin-form" class="flex flex-col gap-4">
+      <div data-role="pin-input" class="flex gap-2.5 justify-center">
+        <input class="pin-box w-[58px] h-[66px] rounded-[12px] text-center mono text-[28px] font-bold outline-none" inputmode="numeric" maxlength="1" style="background:var(--paper);border:2px solid var(--line);">
+        <input class="pin-box w-[58px] h-[66px] rounded-[12px] text-center mono text-[28px] font-bold outline-none" inputmode="numeric" maxlength="1" style="background:var(--paper);border:2px solid var(--line);">
+        <input class="pin-box w-[58px] h-[66px] rounded-[12px] text-center mono text-[28px] font-bold outline-none" inputmode="numeric" maxlength="1" style="background:var(--paper);border:2px solid var(--line);">
+        <input class="pin-box w-[58px] h-[66px] rounded-[12px] text-center mono text-[28px] font-bold outline-none" inputmode="numeric" maxlength="1" style="background:var(--paper);border:2px solid var(--line);">
+      </div>
+      <button type="submit" class="w-full py-3 rounded-[11px] text-white text-[15px] font-bold" style="background:var(--leather);box-shadow:0 8px 18px -10px rgba(110,71,48,.8);">Connect</button>
+      <div class="text-center text-[11.5px] flex items-center justify-center gap-1.5" style="color:var(--faint)"><span class="w-[5px] h-[5px] rounded-full" style="background:var(--good)"></span>Private — files never leave your Wi-Fi network</div>
+    </form>
+
+    <!-- waiting for approval -->
+    <div id="login-waiting" hidden class="flex flex-col items-center gap-4 pt-1.5">
+      <div class="w-11 h-11 rounded-full spin" style="border:3px solid var(--tint);border-top-color:var(--leather);"></div>
+      <div class="text-center text-[14px] font-semibold leading-snug">Waiting for the phone owner<br>to approve this device…</div>
+      <div class="w-full rounded-[10px] px-3 py-2.5 mono text-[11.5px] flex flex-col gap-0.5" style="background:var(--paper);border:1px solid var(--line);color:var(--muted)">
+        <span>this device · 192.168.1.58</span><span>Chrome · macOS</span>
+      </div>
+      <button type="button" onclick="go('login')" class="text-[13px] underline underline-offset-2" style="color:var(--muted);background:none;border:none;cursor:pointer;">Cancel</button>
+    </div>
+  </div>
+</main>
+
+<style>
+/* responsive: folder tree collapses to a slide-in drawer under 768px */
+#tree-backdrop{display:none;position:fixed;inset:0;background:rgba(20,12,4,.4);z-index:20;}
+#menu-btn{display:none;}
+@media (max-width:768px){
+  #menu-btn{display:flex !important;}
+  #tree-aside{position:fixed;top:0;left:0;bottom:0;width:80vw;max-width:300px;z-index:30;transform:translateX(-100%);transition:transform .22s ease;box-shadow:0 0 50px rgba(0,0,0,.35);}
+  #tree-aside.open{transform:translateX(0);}
+  #tree-backdrop.open{display:block;}
+  #screen-manager header{flex-wrap:wrap;row-gap:8px;}
+}
+</style>
+
+<!-- ===================== MAIN FILE MANAGER ===================== -->
+<main id="screen-manager" hidden class="min-h-full flex flex-col">
+
+  <!-- toolbar -->
+  <header class="flex items-center gap-3 px-4 py-2.5 flex-none" style="border-bottom:1px solid var(--line);background:var(--surface);">
+    <button id="menu-btn" onclick="toggleTree()" aria-label="Folders" class="items-center justify-center w-8 h-8 rounded-[8px] flex-none" style="border:1px solid var(--line);background:var(--surface);">
+      <span style="display:flex;flex-direction:column;gap:3px;align-items:center;"><span style="width:15px;height:2px;border-radius:2px;background:var(--ink);"></span><span style="width:15px;height:2px;border-radius:2px;background:var(--ink);"></span><span style="width:15px;height:2px;border-radius:2px;background:var(--ink);"></span></span>
+    </button>
+    <svg viewBox="0 0 100 100" width="24" height="24" aria-hidden="true" style="display:block;flex:none">
+      <path d="M30 9 H59 L70 20 V56 H30 Z" fill="#FFFDF9"/><path d="M59 9 L70 20 H59 Z" fill="#E7C9A8"/>
+      <g stroke="#CBB088" stroke-width="3" stroke-linecap="round"><line x1="36" y1="16" x2="54" y2="16"/><line x1="36" y1="24" x2="62" y2="24"/><line x1="36" y1="32" x2="62" y2="32"/></g>
+      <rect x="14" y="46" width="72" height="40" rx="12" fill="#8A5A3C"/>
+      <rect x="20" y="52" width="60" height="28" rx="8" fill="none" stroke="#DCC39A" stroke-width="1.5" stroke-dasharray="4 3"/>
+    </svg>
+    <nav class="flex items-center gap-2 text-[14px]" aria-label="Breadcrumb" data-role="breadcrumb">
+      <span class="cursor-pointer" style="color:var(--muted)">Filet</span>
+    </nav>
+    <div class="flex-1"></div>
+
+    <!-- list/grid -->
+    <div class="flex p-[3px] gap-0.5 rounded-[9px]" style="background:var(--paper);border:1px solid var(--line);">
+      <button id="view-list" class="seg px-2.5 py-1.5 rounded-[6px] text-[12px] flex items-center gap-1.5" data-role="view-toggle" data-view="list">
+        <span class="flex flex-col gap-[2px]"><span class="w-3 h-[2px] rounded bg-current"></span><span class="w-3 h-[2px] rounded bg-current"></span><span class="w-3 h-[2px] rounded bg-current"></span></span>List</button>
+      <button id="view-grid" class="seg px-2.5 py-1.5 rounded-[6px] text-[12px] flex items-center gap-1.5" data-role="view-toggle" data-view="grid">
+        <span class="grid grid-cols-2 gap-[2px]"><span class="w-[5px] h-[5px] rounded-[1.5px] bg-current"></span><span class="w-[5px] h-[5px] rounded-[1.5px] bg-current"></span><span class="w-[5px] h-[5px] rounded-[1.5px] bg-current"></span><span class="w-[5px] h-[5px] rounded-[1.5px] bg-current"></span></span>Grid</button>
+    </div>
+
+    <button id="select-toggle" data-role="select-toggle" class="relative px-3 py-1.5 rounded-[9px] text-[13px]" style="border:1px solid var(--line);background:var(--surface);">Select</button>
+    <button data-role="new-folder-button" onclick="openMkdir()" class="px-3 py-1.5 rounded-[9px] text-[13px] flex items-center gap-1.5" style="border:1px solid var(--line);background:var(--surface);"><span class="text-[15px] leading-none" style="color:var(--muted)">+</span>New folder</button>
+    <button data-role="upload-button" onclick="filePicker.click()" class="px-3.5 py-1.5 rounded-[9px] text-[13px] font-semibold text-white flex items-center gap-1.5" style="background:var(--leather);box-shadow:0 8px 16px -10px rgba(110,71,48,.85);"><span class="text-[14px] leading-none">↑</span>Upload</button>
+    <input id="filePicker" type="file" multiple hidden>
+    <button onclick="disconnect()" title="Disconnect this device" class="px-3 py-1.5 rounded-[9px] text-[13px]" style="border:1px solid var(--line);background:var(--surface);color:var(--muted)">Disconnect</button>
+  </header>
+
+  <!-- body -->
+  <div class="flex-1 flex min-h-0">
+
+    <div id="tree-backdrop" onclick="toggleTree(false)"></div>
+
+    <!-- folder tree -->
+    <aside id="tree-aside" class="w-[238px] flex-none flex flex-col" style="border-right:1px solid var(--line);background:var(--tree);">
+      <div data-role="folder-tree" class="flex-1 overflow-y-auto p-2.5 pt-3">
+        <div class="mono text-[10px] tracking-widest px-2 pb-2" style="color:var(--faint)">FILET</div>
+        <!-- tree is rendered by JS -->
+      </div>
+      <div class="flex-none px-3.5 py-3" style="border-top:1px solid var(--line);">
+        <div class="flex justify-between text-[11px] mb-1.5" style="color:var(--muted)"><span>Storage</span><span class="mono" data-role="storage-text">12.4 / 64 GB</span></div>
+        <div class="h-1.5 rounded overflow-hidden" style="background:var(--hair)"><div class="h-full rounded" style="width:19%;background:var(--leather)"></div></div>
+      </div>
+    </aside>
+
+    <!-- content -->
+    <section id="content-pane" class="flex-1 min-w-0 flex flex-col relative">
+
+      <!-- header row -->
+      <div class="flex-none flex items-center gap-3 px-[18px] pt-3.5 pb-2.5">
+        <div id="title-row" class="flex items-baseline gap-2.5">
+          <div class="text-[18px] font-extrabold tracking-tight" data-role="folder-title">Photos</div>
+          <div class="text-[13px]" style="color:var(--muted)" data-role="folder-count">2 folders · 8 files</div>
+        </div>
+        <div id="select-row" hidden class="flex items-center gap-3 w-full">
+          <div class="text-[15px] font-bold"><span data-role="selected-count">0</span> selected</div>
+          <div class="flex-1"></div>
+          <button onclick="clearSelection()" class="px-3 py-1.5 rounded-[9px] text-[13px]" style="border:1px solid var(--line);background:var(--surface);color:var(--muted)">Clear</button>
+          <button data-role="download-selected" onclick="downloadSelected()" class="px-3.5 py-1.5 rounded-[9px] text-[13px] font-semibold text-white flex items-center gap-1.5" style="background:var(--leather)"><span class="text-[14px]">↓</span>Download <span data-role="selected-count">0</span></button>
+        </div>
+      </div>
+
+      <!-- the list -->
+      <div data-role="file-list" class="flex-1 overflow-y-auto px-[18px] pb-[18px]">
+        <!-- rendered by JS: loading / empty / list / grid -->
+      </div>
+
+      <!-- drag & drop overlay -->
+      <div id="dropzone" data-role="dropzone" hidden class="absolute inset-2.5 rounded-[16px] flex flex-col items-center justify-center gap-2 text-center z-[5]" style="background:rgba(241,230,212,.86);border:2.5px dashed var(--leather);">
+        <div class="relative w-[74px] h-[74px] mb-1">
+          <div class="absolute inset-0 rounded-[18px]" style="background:var(--leather)"></div>
+          <div class="absolute left-0 bottom-0 w-full h-[40px] rounded-b-[18px]" style="background:var(--leatherDeep);border-top:2px dashed var(--stitch)"></div>
+          <div class="absolute left-1/2 top-[14px] -translate-x-1/2 text-white text-[26px] font-bold">↓</div>
+        </div>
+        <div class="text-[19px] font-extrabold">Drop files to add to Photos</div>
+        <div class="text-[13.5px] leading-snug max-w-[340px]" style="color:var(--muted)">They upload straight to this folder — nothing leaves your network.</div>
+      </div>
+    </section>
+  </div>
+
+  <!-- upload dock -->
+  <div id="upload-dock" data-role="upload-progress" hidden class="absolute right-[18px] bottom-[18px] w-[372px] rounded-[14px] overflow-hidden z-[8]" style="background:var(--surface);border:1px solid var(--line);box-shadow:0 20px 44px -20px rgba(60,40,20,.5);">
+    <div class="flex items-center gap-2.5 px-[15px] py-3" style="border-bottom:1px solid var(--hair)">
+      <span id="dock-spin" class="w-4 h-4 rounded-full spin" style="border:2px solid var(--tint);border-top-color:var(--leather)"></span>
+      <span id="dock-check" hidden class="w-[18px] h-[18px] rounded-full text-white grid place-items-center text-[11px] font-bold" style="background:var(--good)">✓</span>
+      <span id="dock-title" class="text-[14px] font-bold">Uploading…</span>
+      <span class="flex-1"></span>
+      <span class="text-[17px] cursor-pointer" style="color:var(--faint)" onclick="hide('upload-dock')">×</span>
+    </div>
+    <div id="dock-list" class="px-1.5 py-2 flex flex-col"></div>
+  </div>
+
+  <!-- mkdir modal -->
+  <div id="mkdir-modal" hidden class="absolute inset-0 grid place-items-center z-[9]" style="background:rgba(43,39,34,.34);">
+    <div class="w-[392px] rounded-[16px] overflow-hidden" style="background:var(--surface);box-shadow:0 24px 50px -18px rgba(40,25,10,.5)">
+      <div class="px-6 pt-[22px] pb-1.5">
+        <div class="flex items-center gap-2.5 mb-4">
+          <span class="pocket w-[38px] h-[32px]"><i style="left:2px;top:0;width:17px;height:8px;border-radius:3px 3px 0 0"></i><i style="left:0;top:6px;width:38px;height:26px;border-radius:7px"></i><span class="absolute right-[7px] bottom-1.5 text-white text-[15px] font-bold leading-none">+</span></span>
+          <div><div class="text-[17px] font-extrabold">New folder</div><div class="text-[12.5px]" style="color:var(--muted)">Created inside Photos</div></div>
+        </div>
+        <label class="text-[12px] font-semibold" style="color:var(--muted)">Folder name</label>
+        <input id="mkdir-input" data-role="mkdir-input" value="Untitled folder" class="w-full mt-1.5 px-3.5 py-2.5 rounded-[10px] text-[14px] outline-none" style="border:2px solid var(--leather);background:var(--paper)">
+      </div>
+      <div class="flex gap-2.5 justify-end px-6 pt-4 pb-5">
+        <button onclick="hide('mkdir-modal')" class="px-4 py-2.5 rounded-[10px] text-[14px]" style="border:1px solid var(--line);background:var(--surface)">Cancel</button>
+        <button onclick="createFolder()" class="px-4.5 py-2.5 rounded-[10px] text-[14px] font-semibold text-white" style="background:var(--leather);padding-left:18px;padding-right:18px">Create folder</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- offline / reconnect modal -->
+  <div id="offline-modal" hidden class="absolute inset-0 grid place-items-center z-[9]" style="background:rgba(43,39,34,.42);">
+    <div class="w-[400px] rounded-[16px] px-[26px] py-7 text-center flex flex-col items-center gap-2" style="background:var(--surface);box-shadow:0 24px 50px -18px rgba(40,25,10,.55)">
+      <div class="relative w-[60px] h-[60px] mb-1">
+        <div class="absolute inset-0 rounded-full" style="border:2.5px dashed var(--stitch);opacity:.8"></div>
+        <div class="absolute inset-3 rounded-[14px]" style="background:var(--tint)"></div>
+        <div class="absolute left-1/2 top-1/2 w-[30px] h-[2.5px] rounded" style="background:var(--bad);transform:translate(-50%,-50%) rotate(45deg)"></div>
+      </div>
+      <div class="text-[18px] font-extrabold">Can't reach the phone</div>
+      <div class="text-[13.5px] leading-relaxed max-w-[320px]" style="color:var(--muted)">Filet's server went away — the phone may be locked or the app closed. Reconnecting automatically…</div>
+      <div class="flex items-center gap-2 my-2 text-[12px]" style="color:var(--muted)"><span class="w-3.5 h-3.5 rounded-full spin" style="border:2px solid var(--tint);border-top-color:var(--leather)"></span>Retrying every 3s</div>
+      <button onclick="go('files')" class="px-4.5 py-2 rounded-[10px] text-[13.5px] font-semibold" style="border:1px solid var(--line);background:var(--surface);padding-left:18px;padding-right:18px">Try again now</button>
+    </div>
+  </div>
+</main>
+
+<script>
+/* ============================================================= *
+ *  STUB DATA  — replace with fetch() against the API (see api.*) *
+ * ============================================================= */
+// shape mirrors GET /api/list?path=/photos. `let` (not const): replaced by the real
+// listing fetched from the phone on entering #files. The literal below is the initial
+// fallback only (e.g. before the first fetch lands).
+let LISTING = {
+  path: '/Photos',
+  folders: [ {name:'Trips', items:48}, {name:'Screenshots', items:12} ],
+  files: [
+    { name:'sunset-over-bay.jpg', size:4587520,    mtime:'2026-06-11T20:00:00Z', type:'image/jpeg',       hasThumb:true },
+    { name:'team-offsite.jpg',    size:3211264,    mtime:'2026-06-09T14:10:00Z', type:'image/jpeg',       hasThumb:true },
+    { name:'walkthrough.mov',     size:284017664,  mtime:'2026-06-08T09:30:00Z', type:'video/quicktime',  hasThumb:true },
+    { name:'Q2-report.pdf',       size:1048576,    mtime:'2026-06-06T18:00:00Z', type:'application/pdf',  hasThumb:true },
+    { name:'meeting-notes.txt',   size:12288,      mtime:'2026-06-05T11:00:00Z', type:'text/plain',       hasThumb:false },
+    { name:'brand-assets.zip',    size:67108864,   mtime:'2026-06-02T16:20:00Z', type:'application/zip',  hasThumb:false },
+    { name:'mobile-mockups.fig',  size:9437184,    mtime:'2026-05-30T13:00:00Z', type:'application/octet-stream', hasThumb:false },
+    { name:'backup-2026.dmg',     size:4294967296, mtime:'2026-05-28T22:00:00Z', type:'application/x-apple-diskimage', hasThumb:false },
+  ],
+};
+
+/* kind + colour for the extension-chip icon system */
+const KINDS = {
+  image:{c:'#b07a2e',t:'#f4e8d2'}, video:{c:'#b35a3c',t:'#f4ddd2'}, pdf:{c:'#a23b2e',t:'#f2dad3'},
+  doc:{c:'#5b6b7a',t:'#e4e9ed'}, archive:{c:'#8a6a3c',t:'#ece0cd'}, design:{c:'#7d5a86',t:'#ece0ef'}, disk:{c:'#4f7a82',t:'#dcebec'},
+};
+function kindOf(type, name){
+  if(type.startsWith('image/')) return 'image';
+  if(type.startsWith('video/')) return 'video';
+  if(type==='application/pdf') return 'pdf';
+  if(type.startsWith('text/')) return 'doc';
+  if(/zip|tar|rar|7z/.test(type)) return 'archive';
+  if(/diskimage/.test(type)) return 'disk';
+  if(/\.fig$/.test(name)) return 'design';
+  return 'doc';
+}
+function extOf(name){ const m=name.split('.'); return (m.length>1?m.pop():'·').toUpperCase().slice(0,3); }
+function fmtSize(b){
+  if(b<1024) return b+' B';
+  if(b<1048576) return (b/1024).toFixed(b<10240?1:0)+' KB';
+  if(b<1073741824) return (b/1048576).toFixed(b<10485760?1:0)+' MB';
+  return (b/1073741824).toFixed(1)+' GB';
+}
+function fmtDate(iso){ return new Date(iso).toLocaleDateString('en-US',{month:'short',day:'numeric'}); }
+
+/* ============================================================= *
+ *  STATE MACHINE                                                *
+ * ============================================================= */
+let view = 'list';        // list | grid
+let selectMode = false;
+const selected = new Set();
+const $  = (s,r=document)=>r.querySelector(s);
+const $$ = (s,r=document)=>[...r.querySelectorAll(s)];
+const show=(id)=>{const e=document.getElementById(id);if(e)e.hidden=false;};
+const hide=(id)=>{const e=document.getElementById(id);if(e)e.hidden=true;};
+
+const STATES = {
+  'login':       {screen:'login'},
+  'login-wait':  {screen:'login', sub:'waiting'},
+  'login-error': {screen:'login', sub:'error'},
+  'session':     {screen:'login', sub:'expired'},
+  'files':       {screen:'manager', content:'list'},
+  'grid':        {screen:'manager', content:'grid'},
+  'empty':       {screen:'manager', content:'empty'},
+  'loading':     {screen:'manager', content:'loading'},
+  'uploading':   {screen:'manager', content:'list', overlay:'uploading'},
+  'upload-done': {screen:'manager', content:'list', overlay:'upload-done'},
+  'select':      {screen:'manager', content:'list', selectMode:true},
+  'mkdir':       {screen:'manager', content:'list', overlay:'mkdir'},
+  'dragdrop':    {screen:'manager', content:'list', overlay:'dropzone'},
+  'offline':     {screen:'manager', content:'list', overlay:'offline'},
+};
+function go(name){ if(location.hash.slice(1)!==name){location.hash=name;} else render(); }
+
+function render(){
+  const name = location.hash.slice(1) || 'login';
+  const st = STATES[name] || STATES['login'];
+
+  // top-level screen
+  document.getElementById('screen-login').hidden  = st.screen!=='login';
+  document.getElementById('screen-manager').hidden= st.screen!=='manager';
+
+  if(st.screen==='login'){
+    hide('login-error'); hide('login-expired'); hide('login-waiting');
+    $('#pin-form').hidden = false;
+    if(st.sub==='waiting'){ $('#pin-form').hidden=true; show('login-waiting'); }
+    if(st.sub==='error'){ show('login-error'); $$('.pin-box').forEach(b=>b.style.borderColor='#cf8a7c'); }
+    else $$('.pin-box').forEach(b=>b.style.borderColor='var(--line)');
+    if(st.sub==='expired'){ show('login-expired'); }
+    return;
+  }
+
+  // manager
+  if(!listingLoaded) loadListing('/');   // covers reload / direct-jump into the manager
+  selectMode = !!st.selectMode;
+  syncSelectUI();
+  renderTree();
+  renderContent(st.content);
+
+  // overlays
+  ['dropzone','upload-dock','mkdir-modal','offline-modal'].forEach(hide);
+  if(st.overlay==='dropzone') show('dropzone');
+  if(st.overlay==='mkdir') show('mkdir-modal');
+  if(st.overlay==='offline') show('offline-modal');
+}
+
+/* ============================================================= *
+ *  NAVIGATION + FOLDER TREE  (Phase 6)                          *
+ *  cwd = current folder path ("" = root). LISTING mirrors cwd.  *
+ *  treeRoot = lazily-expanded model of the real folder tree.    *
+ * ============================================================= */
+let cwd = '';
+let treeRoot = null;
+const joinPath = (base, name) => (base || '') + '/' + name;     // "" + foo → "/foo"
+const escAttr = s => String(s).replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;');
+
+function initTree(){ treeRoot = { name:'Filet', path:'', expanded:true, loaded:false, children:[] }; }
+
+// Lazily load a node's child folders from the server (once).
+async function ensureChildren(node){
+  if(node.loaded) return;
+  try {
+    const l = await api.list(node.path || '/');
+    node.children = l.folders.map(f=>({ name:f.name, path:joinPath(node.path, f.name),
+                                        expanded:false, loaded:false, children:[] }));
+  } catch(e){ node.children = []; console.error('tree load failed', node.path, e); }
+  node.loaded = true;
+}
+async function toggleNode(node){ await ensureChildren(node); node.expanded = !node.expanded; renderTree(); }
+
+// Expand every ancestor of `path` AND the current folder itself, loading children at
+// each level, so the tree shows the current folder expanded with its subfolders.
+async function revealInTree(path){
+  if(!treeRoot) initTree();
+  const segs = (path||'').split('/').filter(Boolean);
+  let node = treeRoot; node.expanded = true;
+  await ensureChildren(node);
+  for(const seg of segs){
+    const child = node.children.find(c=>c.name===seg);
+    if(!child) break;
+    child.expanded = true; node = child;
+    await ensureChildren(node);     // load this level's children too (incl. the final node)
+  }
+}
+
+// Session expired/invalidated (e.g. 30-min idle timeout) → reset and show the pair-again
+// screen instead of silently failing on a stale view.
+function sessionExpired(){
+  listingLoaded = false; treeRoot = null; cwd = '';
+  document.querySelectorAll('.pin-box').forEach(b=>b.value='');
+  go('session');   // STATES.session → login screen with the "session expired" banner
+}
+
+// Navigate into a folder: refresh listing + tree, update breadcrumb.
+async function navigateTo(path){
+  cwd = path || '';
+  try { LISTING = await api.list(cwd || '/'); listingLoaded = true; }
+  catch(e){
+    if(e===401){ sessionExpired(); return; }   // idle-timeout / invalidated session
+    console.error('navigate failed', cwd, e); return;
+  }
+  await revealInTree(cwd);
+  render();
+}
+
+function renderTree(){
+  const host = $('[data-role=folder-tree]');
+  host.querySelectorAll('.tree-row').forEach(n=>n.remove());
+  if(!treeRoot){ initTree(); ensureChildren(treeRoot).then(renderTree); return; }
+  const rows = [];
+  (function walk(node, depth){
+    const active = node.path === cwd;
+    const soft = active ? 'var(--leather)' : 'var(--tanSoft)';
+    // caret: shown when the node has (or may have) children. Hidden once loaded + empty.
+    const hasKids = !node.loaded || node.children.length > 0;
+    const caret = hasKids
+      ? `<span class="tree-caret text-[9px] w-[10px] inline-block" data-toggle="${escAttr(node.path)}" style="color:${active?'var(--leather)':'var(--faint)'}">${node.expanded?'▾':'▸'}</span>`
+      : `<span class="w-[10px] inline-block"></span>`;
+    rows.push(`<div class="tree-row flex items-center gap-2 py-[7px] rounded-[8px] text-[13.5px] relative cursor-pointer"
+        data-nav="${escAttr(node.path)}" style="padding-left:${8+depth*18}px;padding-right:8px;${active?'background:var(--tint);color:var(--leatherDeep);font-weight:600':(depth===0?'font-weight:700':'')}">
+      ${active?`<span class="absolute left-0 top-[7px] bottom-[7px] w-[3px] rounded" style="background:var(--leather)"></span>`:''}
+      ${caret}
+      <span class="pocket w-[17px] h-[14px]"><i style="left:1px;top:0;width:8px;height:4px;border-radius:2px 2px 0 0;background:${soft}"></i><i style="left:0;top:3px;width:17px;height:11px;border-radius:2.5px;background:${soft}"></i></span>
+      <span>${node.name}</span></div>`);
+    if(node.expanded) node.children.forEach(c=>walk(c, depth+1));
+  })(treeRoot, 0);
+  host.insertAdjacentHTML('beforeend', rows.join(''));
+}
+
+/* ---- header (breadcrumb + title + counts) reflects the loaded listing ---- */
+function renderHeader(){
+  const segs = (LISTING.path||'').split('/').filter(Boolean);
+  const title = segs.length ? segs[segs.length-1] : 'Filet';   // root listing → "Filet"
+  const plural = (n,w)=>`${n} ${w}${n===1?'':'s'}`;
+  const set = (role,txt)=>{ const e=$('[data-role='+role+']'); if(e) e.textContent=txt; };
+  // Breadcrumb: clickable trail Filet / seg1 / seg2 … each navigates to that level.
+  const nav = $('[data-role=breadcrumb]');
+  if(nav){
+    let acc = '';
+    const parts = [`<span class="cursor-pointer" style="color:var(--muted)" data-nav="">Filet</span>`];
+    segs.forEach((s,i)=>{
+      acc = joinPath(acc, s);
+      const last = i===segs.length-1;
+      parts.push(`<span style="color:var(--faint)">/</span>`);
+      parts.push(`<span class="${last?'font-bold':'cursor-pointer'}" style="color:${last?'var(--leatherDeep)':'var(--muted)'}" data-nav="${escAttr(acc)}">${s}</span>`);
+    });
+    nav.innerHTML = parts.join('');
+  }
+  set('folder-title', title);
+  set('folder-count', `${plural(LISTING.folders.length,'folder')} · ${plural(LISTING.files.length,'file')}`);
+}
+
+/* ---- content (data-role="file-list") ---- */
+function renderContent(mode){
+  const host = $('[data-role=file-list]');
+  renderHeader();
+  $('#title-row').style.display = selectMode?'none':'flex';
+  if(mode==='loading'){ host.innerHTML = skeleton(); return; }
+  if(mode==='empty'){ host.innerHTML = emptyState(); return; }
+  host.innerHTML = (mode==='grid'||view==='grid'&&mode!=='list') ? gridHTML() : listHTML();
+  // honour explicit content mode for grid/list states
+  if(mode==='grid'){ view='grid'; } if(mode==='list'){ view='list'; }
+  host.innerHTML = view==='grid' ? gridHTML() : listHTML();
+  $$('#view-list,#view-grid').forEach(b=>{
+    const on = b.dataset.view===view;
+    b.style.background = on?'var(--surface)':'transparent';
+    b.style.boxShadow = on?'0 1px 3px rgba(60,40,20,.16)':'none';
+    b.style.color = on?'var(--ink)':'var(--muted)';
+  });
+}
+
+function skeleton(){
+  const w=['46%','60%','38%','52%','42%','58%'];
+  return w.map(x=>`<div class="flex items-center gap-3.5 px-2 py-2.5 shim">
+    <span class="w-[34px] h-[34px] rounded-[8px]" style="background:var(--hair)"></span>
+    <span class="h-[11px] rounded-[6px]" style="width:${x};background:var(--hair)"></span>
+    <span class="flex-1"></span>
+    <span class="w-[60px] h-[10px] rounded-[6px]" style="background:var(--hair)"></span>
+    <span class="w-[54px] h-[10px] rounded-[6px]" style="background:var(--hair)"></span></div>`).join('');
+}
+function emptyState(){
+  return `<div class="flex flex-col items-center justify-center text-center h-full gap-1.5 p-8">
+    <div class="relative w-[92px] h-[92px] mb-2.5">
+      <div class="absolute inset-0 rounded-[22px]" style="background:var(--tint);border:2px dashed var(--stitch)"></div>
+      <div class="absolute left-6 top-[18px] w-[44px] h-6 rounded-[6px]" style="background:var(--tanSoft);opacity:.7"></div>
+      <div class="absolute left-0 bottom-0 w-full h-[46px] rounded-b-[22px]" style="background:var(--tan);opacity:.35;border-top:2px dashed var(--stitch)"></div>
+    </div>
+    <div class="text-[18px] font-extrabold">Filet is empty</div>
+    <div class="text-[13.5px] max-w-[320px] leading-relaxed" style="color:var(--muted)">Drop files anywhere on this pane, or hit Upload to tuck the first one in.</div>
+    <button onclick="filePicker.click()" class="mt-2.5 text-white text-[14px] font-semibold rounded-[10px] flex items-center gap-1.5" style="background:var(--leather);padding:10px 18px"><span class="text-[15px]">↑</span>Upload files</button>
+  </div>`;
+}
+
+function folderRowsHTML(grid){
+  return LISTING.folders.map(f=>{
+    const nav = `data-nav="${escAttr(joinPath(LISTING.path, f.name))}"`;
+    if(grid) return `<div ${nav} class="rounded-[13px] p-3.5 cursor-pointer flex flex-col gap-2.5" style="background:var(--surface);border:1px solid var(--line)">
+      <span class="pocket w-[46px] h-[38px]"><i style="left:3px;top:0;width:20px;height:9px;border-radius:3px 3px 0 0"></i><i style="left:0;top:6px;width:46px;height:32px;border-radius:8px"></i><i style="left:4px;top:12px;width:38px;height:22px;border-radius:5px;background:var(--tanSoft)"></i></span>
+      <div><div class="font-semibold text-[13.5px]">${f.name}</div><div class="mono text-[11.5px]" style="color:var(--faint)">${f.items} items</div></div></div>`;
+    return `<div ${nav} class="grid items-center px-3 py-2.5 cursor-pointer rounded-[8px]" style="grid-template-columns:1fr auto auto;gap:0 22px;border-bottom:1px solid var(--hair)">
+      <div class="flex items-center gap-3.5 min-w-0"><span class="pocket w-[34px] h-[30px]"><i style="left:2px;top:0;width:15px;height:7px;border-radius:3px 3px 0 0"></i><i style="left:0;top:5px;width:34px;height:25px;border-radius:6px"></i><i style="left:3px;top:9px;width:28px;height:18px;border-radius:4px;background:var(--tanSoft)"></i></span><span class="font-semibold text-[14px]">${f.name}</span></div>
+      <span class="text-right w-[80px] mono text-[12px]" style="color:var(--faint)">${f.items} items</span>
+      <span class="text-right w-[70px] text-[16px]" style="color:var(--faint)">›</span></div>`;
+  }).join('');
+}
+
+function listHTML(){
+  const head = `<div class="grid items-center px-3 pt-1.5 pb-2 mono text-[10px] tracking-wide uppercase" style="grid-template-columns:1fr auto auto;gap:0 22px;color:var(--faint);border-bottom:1px solid var(--hair)"><span>Name</span><span class="text-right w-[80px]">Size</span><span class="text-right w-[70px]">Modified</span></div>`;
+  const files = LISTING.files.map(f=>{
+    const k=KINDS[kindOf(f.type,f.name)], ext=extOf(f.name), chk=selected.has(f.name);
+    const cb = selectMode ? `<input type="checkbox" ${chk?'checked':''} onchange="toggleSel('${f.name}')" class="w-[17px] h-[17px] cursor-pointer" style="accent-color:var(--leather);flex:none">` : '';
+    const bar = chk ? `<span class="absolute left-0 top-1 bottom-1 w-[3px] rounded" style="background:var(--leather)"></span>` : '';
+    return `<div class="relative grid items-center px-3 py-2.5 rounded-[8px]" style="grid-template-columns:1fr auto auto;gap:0 22px;border-bottom:1px solid var(--hair)">${bar}
+      <div class="flex items-center gap-3.5 min-w-0">${cb}
+        <span class="chip w-[34px] h-[34px] text-[10px]" style="background:${k.t};color:${k.c};border:1px solid rgba(0,0,0,.05)">${ext}</span>
+        <span class="text-[14px] truncate">${f.name}</span></div>
+      <span class="text-right w-[80px] mono text-[12px]" style="color:var(--muted)">${fmtSize(f.size)}</span>
+      <span class="flex items-center justify-end gap-3 w-[70px]"><span class="mono text-[12px]" style="color:var(--faint)">${fmtDate(f.mtime)}</span>
+        <a href="${api.downloadUrl(LISTING.path+'/'+f.name)}" download title="Download" class="text-[16px] leading-none no-underline" style="color:var(--leather)">↓</a></span></div>`;
+  }).join('');
+  return head + folderRowsHTML(false) + files;
+}
+function gridHTML(){
+  const cards = LISTING.files.map(f=>{
+    const kind=kindOf(f.type,f.name), k=KINDS[kind], ext=extOf(f.name);
+    const chip = `<span class="chip w-[50px] h-[50px] text-[13px]" style="background:${k.t};color:${k.c};border-radius:11px">${ext}</span>`;
+    // hasThumb is a server HINT — try GET /thumb; on 404/error fall back to the type icon.
+    // ?v=<mtime>|<size> content-versions the URL: an in-place edit (via Files app, Phase 9)
+    // changes mtime → new URL → browser bypasses its own Cache-Control:max-age=300 and the
+    // server (ThumbCache keys on mtime too) regenerates. Server ignores the query.
+    const thumbSrc = api.thumbUrl(LISTING.path+'/'+f.name)+'?v='+encodeURIComponent(f.mtime+'|'+f.size);
+    const thumb = f.hasThumb
+      ? `<div class="h-[104px] flex items-center justify-center overflow-hidden" style="background:#efe2cd">
+          <img src="${thumbSrc}" loading="lazy" alt="" class="w-full h-full object-cover" onerror="this.style.display='none';this.nextElementSibling.style.display='flex'">
+          <span class="w-full h-full items-center justify-center" style="display:none">${chip}</span></div>`
+      : `<div class="h-[104px] flex items-center justify-center">${chip}</div>`;
+    return `<div class="rounded-[13px] overflow-hidden cursor-pointer flex flex-col" style="background:var(--surface);border:1px solid var(--line)">${thumb}
+      <div class="px-3 py-2.5" style="border-top:1px solid var(--hair)"><div class="text-[13px] font-semibold truncate">${f.name}</div><div class="mono text-[11.5px] mt-0.5" style="color:var(--faint)">${fmtSize(f.size)} · ${fmtDate(f.mtime)}</div></div></div>`;
+  }).join('');
+  return `<div class="grid gap-4 py-3" style="grid-template-columns:repeat(auto-fill,minmax(146px,1fr))">${folderRowsHTML(true)}${cards}</div>`;
+}
+
+/* ---- selection ---- */
+function syncSelectUI(){
+  $('#select-row').hidden = !selectMode;
+  $('#title-row').style.display = selectMode?'none':'flex';
+  const t = $('#select-toggle');
+  t.style.background = selectMode?'var(--tint)':'var(--surface)';
+  t.style.borderColor = selectMode?'var(--leather)':'var(--line)';
+  $$('[data-role=selected-count]').forEach(e=>e.textContent=selected.size);
+}
+function toggleSelectMode(){ selectMode=!selectMode; if(!selectMode) selected.clear(); syncSelectUI(); renderContent(view); }
+function toggleSel(n){ selected.has(n)?selected.delete(n):selected.add(n); syncSelectUI(); renderContent(view); }
+function clearSelection(){ selected.clear(); syncSelectUI(); renderContent(view); }
+function downloadSelected(){ // fires N separate GET /files/<path> (no ZIP in v1)
+  // Stagger the clicks: Chrome silently drops rapid back-to-back programmatic downloads,
+  // so space them out. (Browser may still show one "allow multiple downloads?" prompt —
+  // inherent to multi-file download without a ZIP; ZIP bundling is deferred to v2.)
+  [...selected].forEach((n,i)=>setTimeout(()=>{
+    const a=document.createElement('a'); a.href=api.downloadUrl(LISTING.path+'/'+n); a.download=n;
+    document.body.appendChild(a); a.click(); a.remove();
+  }, i*350));
+}
+
+/* ---- real upload: PUT each file via api.upload, live progress, refresh listing ---- */
+async function uploadFiles(fileList){
+  const files = [...fileList].filter(f=>f && f.size!==undefined);
+  if(!files.length) return;
+  const dest = LISTING.path || '/';                  // upload into the folder being viewed
+  const q = files.map(f=>({name:f.name, size:f.size, sent:0, done:false, error:false}));
+  const draw = (allDone)=>{
+    show('upload-dock');
+    const active = q.filter(x=>!x.done && !x.error).length;
+    const ok = q.filter(x=>!x.error).length;
+    $('#dock-spin').hidden = allDone; $('#dock-check').hidden = !allDone;
+    $('#dock-title').textContent = allDone ? `${ok} file${ok===1?'':'s'} added` : `Uploading ${active} file${active===1?'':'s'}…`;
+    $('#dock-list').innerHTML = q.map(x=>{
+      const pct = x.done?100:Math.round(x.sent/Math.max(x.size,1)*100);
+      const k=KINDS[kindOf('',x.name.replace(/.*\./,'.'))]||KINDS.doc, ext=extOf(x.name);
+      const status = x.error?'Failed':(x.done?'Done':`${pct}%`);
+      const tail = x.error?`<span class="text-[14px]" style="color:#c0563c">!</span>`
+        :(x.done?`<span class="text-[14px]" style="color:var(--good)">✓</span>`
+                :`<span class="mono text-[11px]" style="color:var(--muted)">${pct}%</span>`);
+      return `<div class="flex items-center gap-2.5 px-2.5 py-2">
+        <span class="chip w-[30px] h-[30px] text-[9px]" style="background:${k.t};color:${k.c};border-radius:7px">${ext}</span>
+        <div class="flex-1 min-w-0"><div class="flex justify-between gap-2 mb-1.5"><span class="text-[12.5px] font-semibold truncate">${x.name}</span><span class="mono text-[11px]" style="color:var(--muted)">${status}</span></div>
+          <div class="h-[5px] rounded overflow-hidden" style="background:var(--hair)"><div class="h-full rounded" style="width:${pct}%;background:${x.error?'#c0563c':(x.done?'var(--good)':'var(--leather)')}"></div></div></div>${tail}</div>`;
+    }).join('');
+  };
+  draw(false);
+  for(let i=0;i<files.length;i++){
+    try { await api.upload(files[i], dest, (loaded)=>{ q[i].sent=loaded; draw(false); }); q[i].done=true; }
+    catch(err){ q[i].error=true; console.error('upload failed:', files[i].name, err); }
+    draw(false);
+  }
+  await loadListing(dest);                            // uploaded files now appear in the list
+  draw(true);
+  setTimeout(()=>hide('upload-dock'), 2500);
+}
+
+/* ---- mkdir ---- */
+function openMkdir(){ show('mkdir-modal'); setTimeout(()=>{const i=$('#mkdir-input');i.focus();i.select();},30); }
+async function createFolder(){
+  const name=$('#mkdir-input').value.trim(); hide('mkdir-modal');
+  if(!name) return;
+  try { await api.mkdir(joinPath(cwd, name)); }
+  catch(e){ console.error('mkdir failed', e); }
+  const node = findTreeNode(cwd); if(node) node.loaded=false;   // force tree to re-fetch children
+  await navigateTo(cwd);                                         // refresh listing + tree
+}
+// Locate a tree node by path (for cache invalidation after mkdir/upload).
+function findTreeNode(path){
+  if(!treeRoot) return null;
+  const segs=(path||'').split('/').filter(Boolean); let n=treeRoot;
+  for(const s of segs){ n=(n.children||[]).find(c=>c.name===s); if(!n) return null; }
+  return n;
+}
+
+/* ============================================================= *
+ *  API LAYER  — the ONLY place that talks to the phone server.   *
+ *  Stubs return fake data; swap each body for the real fetch().  *
+ *  Base: http://<phone-ip>:8080  (this page's own origin)        *
+ * ============================================================= */
+const api = {
+  // POST /auth/request {pin} → 200 {pending:true}+pending cookie | 401 wrong | 423 locked
+  request(pin){ return fetch('/auth/request',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({pin})})
+    .then(r=> r.ok ? r.json() : Promise.reject(r.status)); },
+  // GET /auth/status → {pending:true} | {approved:true}+session cookie | 403 {denied:true}
+  status(){ return fetch('/auth/status').then(r=> r.status===403 ? {denied:true} : r.json()); },
+  // POST /auth/logout → invalidates session server-side + expires cookie
+  logout(){ return fetch('/auth/logout',{method:'POST'}).then(()=>{}).catch(()=>{}); },
+  // GET /api/list?path=/photos → { path, folders[], files[] }
+  list(path){ return fetch('/api/list?path='+encodeURIComponent(path)).then(r=> r.ok ? r.json() : Promise.reject(r.status)); },
+  // GET /files/<path> → bytes (Content-Disposition; Range supported)
+  downloadUrl(path){ return '/files'+path.split('/').map(encodeURIComponent).join('/'); },
+  // GET /thumb/<path> → thumbnail | 404 (→ type icon)
+  thumbUrl(path){ return '/thumb'+path.split('/').map(encodeURIComponent).join('/'); },
+  // POST /api/mkdir {path} → 200
+  mkdir(path){ return fetch('/api/mkdir',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({path})}).then(r=> r.ok ? r.json() : Promise.reject(r.status)); },
+  // PUT /upload?path=/dest&name=f.bin  — RAW body (NOT multipart). One PUT per file.
+  upload(file, destPath, onProgress){
+    return new Promise((resolve,reject)=>{
+      const xhr = new XMLHttpRequest();
+      xhr.open('PUT', `/upload?path=${encodeURIComponent(destPath)}&name=${encodeURIComponent(file.name)}`);
+      xhr.upload.onprogress = e=>{ if(e.lengthComputable) onProgress(e.loaded, e.total); };
+      xhr.onload = ()=> xhr.status<400 ? resolve(xhr) : reject(xhr);
+      xhr.onerror = ()=> reject(xhr);
+      xhr.send(file); // raw bytes, no FormData
+    });
+  },
+};
+
+/* ---- wire up events ---- */
+$('#pin-form').addEventListener('submit', e=>{
+  e.preventDefault();          // sync + unconditional: no native form reload can race the fetch
+  e.stopPropagation();
+  doLogin();
+  return false;
+});
+async function doLogin(){
+  const pin = $$('.pin-box').map(b=>b.value).join('');
+  try { await api.request(pin); go('login-wait'); pollAuth(); }
+  catch(status){ go('login-error'); }      // 401 wrong pin / 423 locked
+}
+// Entry point for loading a listing. Delegates to navigateTo (Phase 6), which also
+// tracks cwd + reveals the folder in the tree. ('/' maps to root "".)
+let listingLoaded = false;
+async function loadListing(path){ await navigateTo(path==='/' ? '' : (path||'')); }
+async function pollAuth(){
+  try{
+    const s = await api.status();
+    if(s.approved){ await loadListing('/'); go('files'); return; }
+    if(s.denied){ go('login-error'); return; }
+  }catch(e){ /* transient; keep polling */ }
+  setTimeout(pollAuth, 1000);
+}
+$$('.pin-box').forEach((b,i,arr)=>b.addEventListener('input',()=>{ if(b.value&&arr[i+1]) arr[i+1].focus(); }));
+$('#select-toggle').addEventListener('click', toggleSelectMode);
+$('#view-list').addEventListener('click', ()=>{ view='list'; renderContent('list'); });
+$('#view-grid').addEventListener('click', ()=>{ view='grid'; renderContent('grid'); });
+$('#filePicker').addEventListener('change', e=>{ if(e.target.files.length) uploadFiles(e.target.files); e.target.value=''; });
+
+// Delegated navigation: tree carets (expand), and any [data-nav] (tree row, breadcrumb,
+// folder row in the list/grid). Caret is checked first so expanding doesn't also navigate.
+document.addEventListener('click', e=>{
+  const tog = e.target.closest('[data-toggle]');
+  if(tog){ e.stopPropagation(); const n=findTreeNode(tog.getAttribute('data-toggle')); if(n) toggleNode(n); return; }
+  const nav = e.target.closest('[data-nav]');
+  if(nav){ navigateTo(nav.getAttribute('data-nav')); if(window.innerWidth<=768) toggleTree(false); }
+});
+
+// drag & drop anywhere on the content pane
+const pane = $('#content-pane');
+['dragenter','dragover'].forEach(ev=>pane.addEventListener(ev, e=>{ e.preventDefault(); show('dropzone'); }));
+['dragleave','drop'].forEach(ev=>pane.addEventListener(ev, e=>{ e.preventDefault(); if(ev==='drop'||e.target===$('#dropzone')) hide('dropzone'); if(ev==='drop'&&e.dataTransfer.files.length) uploadFiles(e.dataTransfer.files); }));
+
+// disconnect (client-side logout): invalidate session, clear PIN, back to login
+function disconnect(){
+  api.logout().then(()=>{
+    listingLoaded=false; treeRoot=null; cwd='';   // reset nav state for next login
+    document.querySelectorAll('.pin-box').forEach(b=>b.value='');
+    go('login');
+  });
+}
+
+// responsive folder drawer (mobile)
+function toggleTree(force){
+  const a=document.getElementById('tree-aside'), b=document.getElementById('tree-backdrop');
+  const open = force===undefined ? !a.classList.contains('open') : force;
+  a.classList.toggle('open', open); b.classList.toggle('open', open);
+}
+// (drawer auto-closes on folder nav via the delegated [data-nav] handler above)
+
+window.addEventListener('hashchange', render);
+render();
+</script>
+</body>
+</html>

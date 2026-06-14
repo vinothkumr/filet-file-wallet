@@ -1,0 +1,195 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Filet — Native iPhone app (SwiftUI spec)</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --canvas:#e7ddcd; --paper:#f6f1e8; --surface:#fffdf9;
+    --ink:#2b2722; --muted:#8c8275; --faint:#a99d8a; --line:#e3dac9; --hair:#ece4d4;
+    --leather:#8a5a3c; --leatherDeep:#6f4730; --tan:#c98a5e; --tanSoft:#e7c9a8;
+    --stitch:#cbb088; --tint:#f1e6d4; --good:#5f7f53; --bad:#a8432f; --amber:#b07a2e;
+  }
+  *{box-sizing:border-box;}
+  body{margin:0;font-family:'Hanken Grotesk',system-ui,sans-serif;color:var(--ink);
+    background:var(--canvas);background-image:radial-gradient(circle at 1px 1px,rgba(120,90,50,.06) 1px,transparent 0);background-size:22px 22px;}
+  .mono{font-family:'JetBrains Mono',monospace;}
+  @keyframes flSpin{to{transform:rotate(360deg)}}
+  .spin{animation:flSpin .9s linear infinite;}
+  header.page{padding:28px 34px 8px;}
+  header.page h1{font-size:26px;font-weight:800;letter-spacing:-.015em;margin:0;}
+  header.page p{margin:4px 0 0;color:var(--muted);font-size:14px;max-width:620px;}
+  #grid{display:flex;flex-wrap:wrap;gap:30px 34px;padding:24px 34px 60px;align-items:flex-start;}
+  .cell{display:flex;flex-direction:column;align-items:center;gap:12px;}
+  .cap{font-family:'JetBrains Mono',monospace;font-size:11px;color:var(--muted);text-align:center;}
+  .cap b{display:block;color:var(--ink);font-size:12px;font-weight:700;margin-bottom:2px;font-family:'Hanken Grotesk',sans-serif;}
+  /* phone shell */
+  .phone{position:relative;width:300px;height:632px;border-radius:50px;background:#221d19;padding:10px;box-shadow:0 30px 60px -26px rgba(40,25,10,.55),inset 0 0 0 2px #3a322b;flex:none;}
+  .screen{position:relative;width:100%;height:100%;border-radius:40px;overflow:hidden;background:var(--paper);display:flex;flex-direction:column;}
+  .status{flex:none;height:46px;display:flex;align-items:flex-end;justify-content:space-between;padding:0 24px 6px;position:relative;z-index:3;}
+  .island{position:absolute;left:50%;top:8px;transform:translateX(-50%);width:86px;height:24px;background:#221d19;border-radius:14px;}
+  .home{position:absolute;left:50%;bottom:6px;transform:translateX(-50%);width:112px;height:4px;border-radius:3px;background:rgba(43,39,34,.32);z-index:4;}
+  .pocket{position:relative;flex:none;}
+  .pocket i{position:absolute;border-radius:3px;background:var(--tan);}
+  .chip{display:flex;align-items:center;justify-content:center;font-family:'JetBrains Mono',monospace;font-weight:700;border-radius:8px;flex:none;}
+  .mark{position:relative;width:34px;height:34px;flex:none;}
+  .mark .b{position:absolute;inset:0;border-radius:9px;background:var(--leather);}
+  .mark .c{position:absolute;left:8px;top:4px;width:18px;height:11px;border-radius:3px;background:var(--tanSoft);}
+  .mark .f{position:absolute;left:0;bottom:0;width:100%;height:19px;border-radius:0 0 9px 9px;background:var(--leatherDeep);border-top:1.5px dashed var(--stitch);}
+  .ctl{flex:1;overflow:hidden;padding:6px 18px 20px;display:flex;flex-direction:column;gap:14px;}
+  .hero{border-radius:18px;padding:16px 18px;display:flex;flex-direction:column;gap:5px;}
+  .hero .t{display:flex;align-items:center;gap:9px;font-size:16px;font-weight:800;}
+  .hero .s{font-size:12.5px;color:var(--muted);line-height:1.4;}
+  .dot{width:11px;height:11px;border-radius:50%;flex:none;}
+  .browse{display:flex;align-items:center;gap:12px;width:100%;text-align:left;border:1px solid var(--line);background:var(--surface);border-radius:15px;padding:13px 15px;cursor:pointer;font:inherit;}
+  .btn{border:none;border-radius:15px;padding:15px;font:inherit;font-size:15px;font-weight:700;cursor:pointer;display:flex;align-items:center;justify-content:center;gap:9px;}
+  .row{display:flex;align-items:center;gap:12px;padding:11px 6px;border-bottom:1px solid var(--hair);}
+</style>
+</head>
+<body>
+
+<header class="page">
+  <h1>Filet — native iPhone app</h1>
+  <p>Visual spec for the SwiftUI build (iOS 17+, portrait). Same tokens, type and icon system as the browser surface — see <span class="mono" style="color:var(--ink)">TOKENS.md</span>. Server-control states plus the native file browser. The <b style="display:inline">Browse files</b> button on every control state opens the file browser; its back button returns to Server.</p>
+</header>
+
+<div id="grid"></div>
+
+<script>
+const QRMATRIX = (()=>{ const N=25,m=Array.from({length:N},()=>Array(N).fill(false));
+  const f=(r,c)=>{for(let i=0;i<7;i++)for(let j=0;j<7;j++){const ring=i==0||i==6||j==0||j==6,core=i>=2&&i<=4&&j>=2&&j<=4;m[r+i][c+j]=ring||core;}};
+  f(0,0);f(0,N-7);f(N-7,0);let s=1337;
+  for(let r=0;r<N;r++)for(let c=0;c<N;c++){const inF=(r<8&&c<8)||(r<8&&c>=N-8)||(r>=N-8&&c<8);if(inF)continue;s=(s*1103515245+12345)&0x7fffffff;m[r][c]=((s>>8)&3)==0;}
+  return m;})();
+
+const FILES=[
+  {n:'sunset-over-bay.jpg',e:'JPG',k:'image',s:'4.4 MB',d:'Jun 11'},
+  {n:'team-offsite.jpg',e:'JPG',k:'image',s:'3.1 MB',d:'Jun 9'},
+  {n:'walkthrough.mov',e:'MOV',k:'video',s:'271 MB',d:'Jun 8'},
+  {n:'Q2-report.pdf',e:'PDF',k:'pdf',s:'1.0 MB',d:'Jun 6'},
+  {n:'meeting-notes.txt',e:'TXT',k:'doc',s:'12 KB',d:'Jun 5'},
+];
+const KIND={image:['#b07a2e','#f4e8d2'],video:['#b35a3c','#f4ddd2'],pdf:['#a23b2e','#f2dad3'],doc:['#5b6b7a','#e4e9ed']};
+
+const statusbar = `<div class="status"><span class="mono" style="font-size:13px;font-weight:700">9:41</span><div class="island"></div>
+  <div style="display:flex;align-items:center;gap:5px"><span style="display:flex;gap:1.5px;align-items:flex-end;height:11px"><span style="width:3px;height:5px;background:var(--ink);border-radius:1px"></span><span style="width:3px;height:7px;background:var(--ink);border-radius:1px"></span><span style="width:3px;height:9px;background:var(--ink);border-radius:1px"></span><span style="width:3px;height:11px;background:var(--ink);border-radius:1px"></span></span>
+  <span style="width:22px;height:11px;border:1.5px solid var(--ink);border-radius:3px;padding:1.5px;display:flex"><span style="width:70%;background:var(--ink);border-radius:1px"></span></span></div></div>`;
+
+const appHeader = `<div style="display:flex;align-items:center;gap:11px;padding-top:2px">
+  <div class="mark"><span class="b"></span><span class="c"></span><span class="f"></span></div>
+  <div style="flex:1;font-size:21px;font-weight:800;letter-spacing:-.01em">Filet</div>
+  <div style="width:32px;height:32px;border-radius:9px;background:var(--surface);border:1px solid var(--line);display:flex;align-items:center;justify-content:center;color:var(--muted);font-size:16px">⚙</div></div>`;
+
+const browseBtn = `<button class="browse">
+  <span class="pocket" style="width:38px;height:32px"><i style="left:2px;top:0;width:17px;height:8px;border-radius:3px 3px 0 0"></i><i style="left:0;top:6px;width:38px;height:26px;border-radius:7px"></i><i style="left:4px;top:11px;width:30px;height:18px;border-radius:4px;background:var(--tanSoft)"></i></span>
+  <span style="flex:1"><span style="display:block;font-size:15px;font-weight:700">Browse files</span><span style="display:block;font-size:12.5px;color:var(--muted)">8 files · 12.4 GB stored</span></span>
+  <span style="color:var(--faint);font-size:20px">›</span></button>`;
+
+function hero(state){
+  const key = state==='approve' ? 'running' : state;
+  const map={
+    stopped:['#b9a98f','Server stopped','Tap start to share files over Wi-Fi.','var(--ink)','var(--paper)','var(--line)'],
+    starting:['#b07a2e','Starting…','Bringing the local server up.','var(--ink)','#f6ecd6','#e7d3a6'],
+    running:['#5f7f53','Running','Other devices on this Wi-Fi can connect now.','#46603c','#e8f0e2','#c7dab9'],
+    nonet:['#a8432f','No Wi-Fi network','Filet needs the same Wi-Fi as the other device.','#8a3526','#f6e2dd','#e6b8ad'],
+  }[key];
+  return `<div class="hero" style="background:${map[4]};border:1px solid ${map[5]}">
+    <div class="t" style="color:${map[3]}"><span class="dot" style="background:${map[0]}"></span><span style="white-space:nowrap">${map[1]}</span></div>
+    <div class="s">${map[2]}</div></div>`;
+}
+function pinRow(){return `<div style="background:var(--surface);border:1px solid var(--line);border-radius:16px;padding:15px 16px">
+  <div class="mono" style="font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:var(--faint);margin-bottom:10px">Pairing PIN</div>
+  <div style="display:flex;gap:8px;justify-content:center">${'4826'.split('').map(x=>`<span style="flex:1;height:52px;border-radius:11px;background:var(--paper);border:1px solid var(--line);display:flex;align-items:center;justify-content:center" class="mono" ><b style="font-size:25px">${x}</b></span>`).join('')}</div></div>`;}
+function runningCard(){return `<div style="background:var(--surface);border:1px solid var(--line);border-radius:16px;padding:16px;display:flex;flex-direction:column;align-items:center;gap:11px">
+  <div style="align-self:stretch;display:flex;align-items:center;justify-content:space-between;gap:10px;background:var(--paper);border:1px solid var(--line);border-radius:10px;padding:10px 12px">
+    <span class="mono" style="font-size:13px;font-weight:700">192.168.1.42:8080</span><span style="font-size:11px;font-weight:700;color:var(--leather);background:var(--tint);padding:4px 9px;border-radius:6px">Copy</span></div>
+  <div style="background:#fff;border:1px solid var(--line);border-radius:14px;padding:11px"><canvas class="qr" width="320" height="320" style="width:146px;height:146px;display:block;image-rendering:pixelated"></canvas></div>
+  <div style="font-size:12px;color:var(--muted)">Scan to open Filet on another device</div></div>`;}
+function awakeRow(){return `<div style="background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:13px 16px;display:flex;align-items:center;gap:12px">
+  <div style="flex:1"><div style="font-size:14px;font-weight:600">Keep screen awake</div><div style="font-size:12px;color:var(--muted)">Stops the server sleeping</div></div>
+  <div style="width:48px;height:28px;border-radius:16px;padding:3px;display:flex;background:var(--leather)"><span style="margin-left:auto;width:22px;height:22px;border-radius:50%;background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.25)"></span></div></div>`;}
+
+function control(state){
+  let action='';
+  if(state==='running'||state==='approve'){ action = runningCard()+pinRow()+awakeRow()+`<button class="btn" style="border:1.5px solid var(--bad);background:transparent;color:var(--bad)">Stop server</button>`; }
+  else if(state==='stopped'){ action = `<button class="btn" style="background:var(--leather);color:#fff;box-shadow:0 14px 26px -12px rgba(110,71,48,.9)"><span style="width:0;height:0;border-left:11px solid #fff;border-top:7px solid transparent;border-bottom:7px solid transparent"></span>Start server</button>`; }
+  else if(state==='starting'){ action = `<button class="btn" style="background:#b9a98f;color:#fff"><span class="spin" style="width:17px;height:17px;border-radius:50%;border:2.5px solid rgba(255,255,255,.4);border-top-color:#fff"></span>Starting…</button>`; }
+  else if(state==='nonet'){ action = `<button class="btn" style="border:1.5px solid var(--line);background:var(--surface);color:var(--ink)">Open Wi-Fi settings</button>`; }
+  // Browse files sits at the top, then server status, then the start/stop action.
+  let body = appHeader + browseBtn + hero(state) + action;
+  let sheet='';
+  if(state==='approve'){ sheet = `<div style="position:absolute;inset:0;background:rgba(43,39,34,.4);display:flex;align-items:flex-end;z-index:6">
+    <div style="width:100%;background:var(--surface);border-radius:26px 26px 40px 40px;padding:20px 22px 28px;box-shadow:0 -10px 40px -10px rgba(40,25,10,.4)">
+      <div style="width:38px;height:4px;border-radius:3px;background:var(--line);margin:0 auto 16px"></div>
+      <div style="display:flex;flex-direction:column;align-items:center;text-align:center;gap:6px;margin-bottom:18px">
+        <div style="width:52px;height:52px;border-radius:14px;background:var(--tint);display:flex;align-items:center;justify-content:center;font-size:24px;color:var(--leather)">?</div>
+        <div style="font-size:18px;font-weight:800">Allow this device?</div>
+        <div style="font-size:13.5px;color:var(--muted);line-height:1.45">A device at <span class="mono" style="color:var(--ink)">192.168.1.42</span><br>wants to connect to Filet.</div></div>
+      <div style="display:flex;flex-direction:column;gap:10px">
+        <button class="btn" style="background:var(--leather);color:#fff">Allow</button>
+        <button class="btn" style="border:1.5px solid var(--line);background:transparent;color:var(--ink);font-weight:600">Deny</button></div></div></div>`; }
+  return `<div class="screen">${statusbar}<div class="ctl">${body}</div>${sheet}<div class="home"></div></div>`;
+}
+
+function browser(mode){ // mode: 'files' | 'empty' | 'select'
+  const sel = mode==='select';
+  const circle = (on)=> on
+    ? `<span style="width:22px;height:22px;border-radius:50%;flex:none;background:var(--leather);display:flex;align-items:center;justify-content:center;color:#fff;font-size:12px;font-weight:700">✓</span>`
+    : `<span style="width:22px;height:22px;border-radius:50%;flex:none;border:1.5px solid var(--line)"></span>`;
+  const fileRow = (f,i)=>{const k=KIND[f.k];return `<div class="row">${sel?circle(i<2):''}<span class="chip" style="width:34px;height:34px;font-size:9px;background:${k[1]};color:${k[0]}">${f.e}</span><div style="flex:1;min-width:0"><div style="font-size:15px;font-weight:600">${f.n}</div><div class="mono" style="font-size:12px;color:var(--faint)">${f.s} · ${f.d}</div></div></div>`;};
+  const folderRow = (f)=>`<div class="row"><span class="pocket" style="width:34px;height:28px"><i style="left:2px;top:0;width:15px;height:7px;border-radius:3px 3px 0 0"></i><i style="left:0;top:5px;width:34px;height:23px;border-radius:6px"></i><i style="left:3px;top:9px;width:28px;height:16px;border-radius:4px;background:var(--tanSoft)"></i></span><div style="flex:1"><div style="font-size:15px;font-weight:600">${f[0]}</div><div class="mono" style="font-size:12px;color:var(--faint)">${f[1]}</div></div><span style="color:var(--faint);font-size:17px">›</span></div>`;
+  const list = mode==='empty'
+    ? `<div style="display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;height:78%;gap:6px;padding:20px">
+        <div style="position:relative;width:84px;height:84px;margin-bottom:8px"><div style="position:absolute;inset:0;border-radius:20px;background:var(--tint);border:2px dashed var(--stitch)"></div><div style="position:absolute;left:0;bottom:0;width:100%;height:42px;border-radius:0 0 20px 20px;background:var(--tan);opacity:.35;border-top:2px dashed var(--stitch)"></div></div>
+        <div style="font-size:17px;font-weight:800;white-space:nowrap">Filet is empty</div>
+        <div style="font-size:13px;color:var(--muted);max-width:230px;line-height:1.5">Files uploaded from a browser will show up right here.</div></div>`
+    : `<div style="display:flex;flex-direction:column">
+        ${sel?'':[['Trips','48 items'],['Screenshots','12 items']].map(folderRow).join('')}
+        ${FILES.map(fileRow).join('')}</div>`;
+  const header = sel
+    ? `<div style="flex:none;padding:8px 16px 10px;display:flex;align-items:center;gap:8px">
+        <button style="border:none;background:none;color:var(--leather);font:inherit;font-size:15px;padding:4px">Cancel</button>
+        <div style="flex:1;text-align:center;font-size:15px;font-weight:700">2 selected</div>
+        <button style="border:none;background:none;color:var(--leather);font:inherit;font-size:15px;font-weight:600;padding:4px">All</button></div>`
+    : `<div style="flex:none;padding:2px 16px 10px;display:flex;align-items:center;gap:8px">
+        <button style="display:flex;align-items:center;gap:2px;border:none;background:none;color:var(--leather);font:inherit;padding:4px 4px 4px 0"><span style="font-size:22px;line-height:1">‹</span><span style="font-size:15px;font-weight:600">Server</span></button>
+        <div style="flex:1"><div style="font-size:22px;font-weight:800;letter-spacing:-.01em">Photos</div></div>
+        <button style="border:none;background:none;color:var(--leather);font:inherit;font-size:15px;font-weight:600;padding:4px">Select</button></div>`;
+  const footer = sel
+    ? `<div style="flex:none;padding:12px 16px 16px;border-top:1px solid var(--line);background:var(--surface);display:flex;gap:10px">
+        <button style="flex:1;border:1.5px solid var(--line);background:var(--surface);color:var(--ink);padding:13px;border-radius:13px;font:inherit;font-size:14px;font-weight:600;display:flex;align-items:center;justify-content:center;gap:7px"><span class="pocket" style="width:16px;height:13px"><i style="left:1px;top:0;width:7px;height:3px;border-radius:2px 2px 0 0"></i><i style="left:0;top:2px;width:16px;height:11px;border-radius:2px"></i></span>Save to Files</button>
+        <button style="flex:1;border:none;background:var(--leather);color:#fff;padding:13px;border-radius:13px;font:inherit;font-size:14px;font-weight:700;display:flex;align-items:center;justify-content:center;gap:7px"><span style="font-size:15px">↑</span>Share 2</button></div>`
+    : `<div style="flex:none;padding:10px 16px 14px;border-top:1px solid var(--line);display:flex;align-items:center;gap:8px;background:var(--surface)"><span style="width:8px;height:8px;border-radius:50%;background:var(--good)"></span><span style="font-size:12.5px;color:var(--muted)">Server running · 1 device connected</span></div>`;
+  return `<div class="screen">${statusbar}${header}<div style="flex:1;overflow:hidden;padding:0 14px">${list}</div>${footer}<div class="home"></div></div>`;
+}
+
+const SCREENS=[
+  ['Server · stopped','ios-01-stopped',control('stopped')],
+  ['Server · starting','ios-02-starting',control('starting')],
+  ['Server · running','ios-03-running',control('running')],
+  ['Approve a device','ios-04-approve',control('approve')],
+  ['No network','ios-05-nonet',control('nonet')],
+  ['Native file browser','ios-06-files',browser('files')],
+  ['Native — select & share','ios-07-select',browser('select')],
+  ['Native — empty','ios-08-empty',browser('empty')],
+];
+
+const grid=document.getElementById('grid');
+SCREENS.forEach(([label,id,html])=>{
+  const cell=document.createElement('div'); cell.className='cell'; cell.dataset.id=id;
+  cell.innerHTML=`<div class="phone">${html}</div><div class="cap"><b>${label}</b>${id}.png</div>`;
+  grid.appendChild(cell);
+});
+// draw QR canvases
+document.querySelectorAll('canvas.qr').forEach(cv=>{const ctx=cv.getContext('2d'),N=QRMATRIX.length,px=cv.width/N;ctx.fillStyle='#2b2722';for(let r=0;r<N;r++)for(let c=0;c<N;c++)if(QRMATRIX[r][c])ctx.fillRect(Math.floor(c*px),Math.floor(r*px),Math.ceil(px),Math.ceil(px));});
+
+// PNG export helpers: solo(id) shows one phone centered; all() restores the grid
+window.solo=(id)=>{document.querySelector('header.page').style.display='none';grid.style.cssText='display:grid;place-items:center;height:100vh;padding:0;overflow:hidden';grid.querySelectorAll('.cap').forEach(c=>c.style.display='none');grid.querySelectorAll('.cell').forEach(c=>{const on=c.dataset.id===id;c.style.display=on?'flex':'none';if(on){const p=c.querySelector('.phone');p.style.zoom='1';p.style.height='auto';const sc=p.querySelector('.screen');sc.style.height='auto';sc.style.minHeight='632px';const ctl=p.querySelector('.ctl');if(ctl){ctl.style.flex='none';ctl.style.overflow='visible';}const h=p.offsetHeight;p.style.zoom=Math.min(0.84,520/h).toFixed(3);}});};
+window.all=()=>{location.reload();};
+</script>
+</body>
+</html>
